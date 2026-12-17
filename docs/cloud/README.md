@@ -27,8 +27,20 @@ database-coordinated OAuth.
 - [API.md](./API.md) — every Cloud Edition endpoint with examples
 - [CONFIGURATION.md](./CONFIGURATION.md) — environment variables and keys
 - [OPERATIONS.md](./OPERATIONS.md) — migrations, local dev, Docker, cron, backups
-- [VERCEL_COMPLIANCE.md](./VERCEL_COMPLIANCE.md) — honest deployment assessment
-- [TESTING.md](./TESTING.md) — what is tested, how, and what is not
+- [VERCEL_COMPLIANCE.md](./VERCEL_COMPLIANCE.md) – honest deployment assessment
+- [TESTING.md](./TESTING.md) – what is tested, how, and what is not
+
+Cloud Run / AI Studio:
+
+- [CLOUD_RUN_ARCHITECTURE.md](./CLOUD_RUN_ARCHITECTURE.md) – Cloud Run topology and runtime contract
+- [CLOUD_RUN_DEPLOYMENT.md](./CLOUD_RUN_DEPLOYMENT.md) – deployment and verification checklist
+- [AI_STUDIO_IMPORT.md](./AI_STUDIO_IMPORT.md) – importing the repo in AI Studio Build mode
+- [CLOUD_RUN_ENVIRONMENT.md](./CLOUD_RUN_ENVIRONMENT.md) – environment variables and secrets
+- [CLOUD_RUN_DATABASE.md](./CLOUD_RUN_DATABASE.md) – PostgreSQL/Cloud SQL setup, migrations, backups
+- [CLOUD_RUN_TEST_RESULTS.md](./CLOUD_RUN_TEST_RESULTS.md) – what passed, what is untested or blocked
+- [CLOUD_RUN_LIMITATIONS.md](./CLOUD_RUN_LIMITATIONS.md) – feature parity matrix and platform limits
+- [DNSHE_CUSTOM_DOMAIN.md](./DNSHE_CUSTOM_DOMAIN.md) – DNSHE notes for `aksara-cuy.bbroot.com`
+- [DOMAIN_VERIFICATION.md](./DOMAIN_VERIFICATION.md) – domain/HTTPS verification status
 
 ## Quick start (local)
 

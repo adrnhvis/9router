@@ -1,5 +1,10 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { cloudRuntimeEnabled } = await import("@/cloud/routing.js");
+    // Cloud Edition must not initialize the local SQLite-backed app state or
+    // sync model-catalog files onto the ephemeral container filesystem.
+    if (cloudRuntimeEnabled()) return;
+
     const { initConsoleLogCapture } = await import("@/lib/consoleLogBuffer");
     initConsoleLogCapture();
 

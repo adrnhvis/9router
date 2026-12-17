@@ -14,6 +14,11 @@ const PEER_TOKEN = crypto.randomBytes(24).toString("hex");
 process.env.NINEROUTER_PEER_TOKEN = PEER_TOKEN;
 
 let backgroundRefreshStarted = false;
+// Cloud Edition deployments (Cloud Run / AI Studio) are stateless and use
+// PostgreSQL + cron endpoints. Keep Cloud Run's trusted forwarding headers and
+// do not start the local SQLite-backed background refresh scheduler.
+const cloudProxyMode =
+  process.env.CLOUD_STANDARD_V1 === "true" || process.env.CLOUD_TRUST_PROXY === "true";
 
 function startBackgroundTokenRefreshFromCustomServer() {
   if (backgroundRefreshStarted) return;
@@ -58,6 +63,17 @@ http.createServer = (...args) => {
     const xff = req.headers["x-forwarded-for"];
     const xRealIp = req.headers["x-real-ip"];
     const viaProxy = !!(xff || xRealIp);
+    if (cloudProxyMode) {
+      // Cloud Run/AI Studio inject trusted X-Forwarded-For and X-Forwarded-Proto.
+      // Cloud Edition reads them with CLOUD_TRUST_PROXY=true, so preserve them.
+      const forwardedIp = xRealIp || (xff ? String(xff).split(",")[0].trim() : "");
+      delete req.headers["x-9r-real-ip"];
+      delete req.headers["x-9r-via-proxy"];
+      delete req.headers["x-9r-peer-token"];
+      req.headers["x-9r-real-ip"] = forwardedIp || socketIp;
+      req.headers["x-9r-peer-token"] = PEER_TOKEN;
+      return handler(req, res);
+    }
     const isLoopbackProxy = socketIp === "127.0.0.1" || socketIp === "::1" || socketIp === "::ffff:127.0.0.1";
     // Trust forwarding headers only when the TCP peer is a local reverse proxy.
     // Direct/public sockets remain keyed by the unspoofable peer address.
@@ -74,7 +90,7 @@ http.createServer = (...args) => {
   };
   const server = origCreate(...rest, wrapped);
   server.once("listening", () => {
-    startBackgroundTokenRefreshFromCustomServer();
+    if (!cloudProxyMode) startBackgroundTokenRefreshFromCustomServer();
   });
   const origEmit = server.emit;
   // JBR 25 sends h2c upgrades that the HTTP/1.1 server would otherwise close.

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { proxy as dashboardProxy, isAuthenticated } from "./dashboardGuard";
+import { standardV1RoutingEnabled, resolveCloudV1Request } from "./cloud/routing";
 import {
   sessionFromRequest,
   isAccountProxyPath,
@@ -13,6 +14,30 @@ import {
 
 export default async function proxy(request) {
   const { pathname } = request.nextUrl;
+  // Optional Cloud Edition standard /v1 routing. Disabled by default so the
+  // local app keeps serving /v1 from the local SQLite engine. When enabled
+  // (e.g. on Cloud Run), only the supported Cloud gateway endpoints are
+  // rewritten; every other /v1 path returns a JSON 404 instead of falling
+  // through to local routes.
+  if (standardV1RoutingEnabled()) {
+    const resolved = resolveCloudV1Request(pathname);
+    if (resolved.action === "rewrite") {
+      const url = request.nextUrl.clone();
+      url.pathname = resolved.target;
+      return NextResponse.rewrite(url);
+    }
+    if (resolved.action === "not_found") {
+      return NextResponse.json(
+        {
+          error: {
+            code: "cloud_route_not_found",
+            message: "This endpoint is not available on the Cloud Edition gateway",
+          },
+        },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+  }
   // Cloud Edition routes enforce their own authentication (session cookie for
   // dashboard endpoints, API keys / shared secrets for gateway and cron
   // endpoints) and must not be gated by the local dashboard password guard.

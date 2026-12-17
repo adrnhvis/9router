@@ -1,0 +1,71 @@
+# syntax=docker/dockerfile:1.7
+# Dedicated image for the 9Router Cloud Edition on Google Cloud Run.
+# The existing Dockerfile is intentionally left unchanged for local/self-hosted 9Router.
+ARG NODE_IMAGE=node:22.23.4-alpine
+ARG ALPINE_MIRROR=dl-cdn.alpinelinux.org
+ARG NPM_REGISTRY=https://registry.npmjs.org/
+ARG APP_VERSION=unknown
+
+FROM ${NODE_IMAGE} AS base
+ARG ALPINE_MIRROR
+WORKDIR /app
+
+RUN if [ "$ALPINE_MIRROR" != "dl-cdn.alpinelinux.org" ]; then \
+      sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; \
+    fi
+
+FROM base AS builder
+ARG NPM_REGISTRY
+
+RUN apk add --no-cache python3 make g++ linux-headers
+
+COPY package.json ./
+RUN --mount=type=cache,target=/root/.npm \
+    npm install \
+      --legacy-peer-deps \
+      --registry="${NPM_REGISTRY}" \
+      --fetch-retries=5 \
+      --fetch-retry-factor=2 \
+      --fetch-retry-mintimeout=10000 \
+      --fetch-retry-maxtimeout=120000 \
+      --fetch-timeout=300000
+
+COPY . ./
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+FROM ${NODE_IMAGE} AS runner
+ARG ALPINE_MIRROR
+ARG APP_VERSION
+WORKDIR /app
+
+RUN if [ "$ALPINE_MIRROR" != "dl-cdn.alpinelinux.org" ]; then \
+      sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; \
+    fi
+
+LABEL org.opencontainers.image.title="9router-cloud" \
+      org.opencontainers.image.version="${APP_VERSION}"
+
+# Cloud Run injects PORT (default 8080) and expects the container to listen on it.
+ENV NODE_ENV=production
+ENV PORT=8080
+ENV HOSTNAME=0.0.0.0
+ENV NEXT_TELEMETRY_DISABLED=1
+# Cloud Edition defaults for this dedicated image. Override at deploy time if needed.
+ENV CLOUD_STANDARD_V1=true
+ENV CLOUD_TRUST_PROXY=true
+
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/cloud-run-server.js ./cloud-run-server.js
+# Runtime dynamic imports resolve open-sse from disk rather than the bundle.
+COPY --from=builder /app/open-sse ./open-sse
+# Ensure next is present even if standalone tracing omitted it.
+COPY --from=builder /app/node_modules/next ./node_modules/next
+
+USER node
+EXPOSE 8080
+
+# Cloud Run sends SIGTERM; cloud-run-server.js drains in-flight requests.
+CMD ["node", "cloud-run-server.js"]

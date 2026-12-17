@@ -252,6 +252,92 @@ describe("cloud gateway routes", () => {
     expect(executorMock.execute.mock.calls[1][0].credentials.apiKey).toBe("sk-second");
   });
 
+  it("falls back when an upstream request fails with a network timeout", async () => {
+    const { key } = await seed({
+      providers: [
+        { provider: "openai", apiKey: "sk-timeout", priority: 1 },
+        { provider: "openai", apiKey: "sk-healthy", priority: 2 },
+      ],
+    });
+    const timeoutError = Object.assign(new Error("connect ETIMEDOUT 1.2.3.4:443"), { code: "ETIMEDOUT" });
+    executorMock.execute
+      .mockRejectedValueOnce(timeoutError)
+      .mockResolvedValueOnce({ response: openAiCompletion("after timeout") });
+
+    const res = await chatRoute.POST(
+      makeRequest(`${BASE}/api/cloud/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key.key}` },
+        body: { model: "openai/gpt-4o", messages: [{ role: "user", content: "hi" }] },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect((await readJson(res)).choices[0].message.content).toBe("after timeout");
+    expect(executorMock.execute).toHaveBeenCalledTimes(2);
+    const errorUsage = await waitFor(async () => {
+      const rows = await query(
+        "SELECT * FROM cloud_usage WHERE api_key_id = $1 AND status = 'error' AND error_code = 'upstream_network_error'",
+        [key.id]
+      );
+      return rows.rows[0] || null;
+    });
+    expect(errorUsage).toBeTruthy();
+  });
+
+  it("falls back after an upstream 504 timeout response", async () => {
+    const { key } = await seed({
+      providers: [
+        { provider: "openai", apiKey: "sk-gateway-timeout", priority: 1 },
+        { provider: "openai", apiKey: "sk-second", priority: 2 },
+      ],
+    });
+    executorMock.execute
+      .mockResolvedValueOnce({
+        response: new Response("upstream timeout", { status: 504, headers: { "content-type": "text/plain" } }),
+      })
+      .mockResolvedValueOnce({ response: openAiCompletion("recovered") });
+
+    const res = await chatRoute.POST(
+      makeRequest(`${BASE}/api/cloud/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key.key}` },
+        body: { model: "openai/gpt-4o", messages: [{ role: "user", content: "hi" }] },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect((await readJson(res)).choices[0].message.content).toBe("recovered");
+    expect(executorMock.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops on client abort and does not try the next connection", async () => {
+    const { key } = await seed({
+      providers: [
+        { provider: "openai", apiKey: "sk-abort-1", priority: 1 },
+        { provider: "openai", apiKey: "sk-abort-2", priority: 2 },
+      ],
+    });
+    const controller = new AbortController();
+    controller.abort();
+    executorMock.execute.mockImplementation(async () => {
+      const err = new Error("The operation was aborted");
+      err.name = "AbortError";
+      throw err;
+    });
+
+    const res = await chatRoute.POST(
+      makeRequest(`${BASE}/api/cloud/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key.key}` },
+        body: { model: "openai/gpt-4o", messages: [{ role: "user", content: "hi" }] },
+        signal: controller.signal,
+      })
+    );
+    expect(res.status).toBe(500);
+    expect((await readJson(res)).error.code).toBe("gateway_error");
+    expect(executorMock.execute).toHaveBeenCalledTimes(1);
+    expect(executorMock.execute.mock.calls[0][0].signal.aborted).toBe(true);
+  });
+
   it("returns a sanitized upstream error when all connections fail and never leaks the provider key", async () => {
     const { key } = await seed();
     executorMock.execute.mockResolvedValue({

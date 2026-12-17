@@ -24,8 +24,9 @@ export function teardownCloudDb() {
   setPoolForTests(null);
 }
 
-export function makeRequest(url, { method = "GET", headers = {}, body } = {}) {
+export function makeRequest(url, { method = "GET", headers = {}, body, signal } = {}) {
   const init = { method, headers: { ...headers } };
+  if (signal) init.signal = signal;
   if (body !== undefined) {
     if (typeof body === "string") init.body = body;
     else {

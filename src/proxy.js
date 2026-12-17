@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { proxy as dashboardProxy, isAuthenticated } from "./dashboardGuard";
 import {
   sessionFromRequest,
@@ -11,6 +12,13 @@ import {
 } from "./lib/mimoLoginSession";
 
 export default async function proxy(request) {
+  const { pathname } = request.nextUrl;
+  // Cloud Edition routes enforce their own authentication (session cookie for
+  // dashboard endpoints, API keys / shared secrets for gateway and cron
+  // endpoints) and must not be gated by the local dashboard password guard.
+  if (pathname.startsWith("/api/cloud")) {
+    return NextResponse.next();
+  }
   // Xiaomi account session-login proxy (src/lib/mimoLoginSession.js).
   // Session state (region + accumulated cookie jar) travels in the httpOnly
   // 9r_mimo_login cookie — route handlers and this proxy run in separate
@@ -21,7 +29,6 @@ export default async function proxy(request) {
   // forwarder. No URL-carried session — it would leak the jar via history/logs/Referer.
   const cookies = request.headers.get("cookie") || "";
   const hasSessionCookie = cookies.includes("9r_mimo_login=");
-  const { pathname } = request.nextUrl;
   if (hasSessionCookie && !(await isAuthenticated(request))) {
     // Forged or stale session cookie without dashboard auth — drop it early.
     const res = await dashboardProxy(request);

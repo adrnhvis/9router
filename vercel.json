@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cloud/cron/token-refresh",
+      "schedule": "0 */6 * * *"
+    },
+    {
+      "path": "/api/cloud/cron/cleanup",
+      "schedule": "30 3 * * *"
+    }
+  ]
+}
